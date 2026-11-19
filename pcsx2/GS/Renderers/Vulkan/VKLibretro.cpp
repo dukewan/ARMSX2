@@ -106,7 +106,14 @@ namespace VKLibretro
 	static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr_libretro(
 		VkInstance instance, const char* pName)
 	{
-		PFN_vkVoidFunction fptr = s_vkGetInstanceProcAddr_org(instance, pName);
+		// The frontend's loader once it has handed its instance over: that instance may belong to
+		// another Vulkan driver than the library this core opened (游典's GPU 驱动: Turnip loaded
+		// through libadrenotools), and a function from one loader called with the other's instance
+		// does not work. With the handheld's own driver the two are the same library.
+		const PFN_vkGetInstanceProcAddr gipa =
+			(Init.get_instance_proc_addr && instance != VK_NULL_HANDLE && instance == Init.instance) ?
+				Init.get_instance_proc_addr : s_vkGetInstanceProcAddr_org;
+		PFN_vkVoidFunction fptr = gipa(instance, pName);
 		if (!fptr)
 			return fptr;
 		return Intercept(fptr, pName);

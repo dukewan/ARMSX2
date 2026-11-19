@@ -17,6 +17,8 @@
 //      audio batching, libretro input -> Pad, core options -> settings.
 //  M4: save states over retro_serialize, disk control, memcard-per-content.
 
+#include "Patch.h"
+#include <map>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -242,6 +244,27 @@ bool LibretroCore::InitializeConfig()
 		// Audio goes out through retro_run pulling the stream ring; the Null
 		// backend keeps SPU2 mixing into the ring with no device thread.
 		s_base_settings->SetStringValue("SPU2/Output", "Backend", "Null");
+
+		// A memory card of the game's own (游典: YOUDIAN_PS2_MEMCARD, the card beside the game's other
+		// saves, so they go to the cloud with it): slot 1 is that file. Without it, the shared
+		// memcards/Mcd001.ps2 as before - written back so one game's card isn't left for the next.
+		const char* own_card = std::getenv("YOUDIAN_PS2_MEMCARD");
+		if (own_card && *own_card)
+		{
+			const std::string card(own_card);
+			s_base_settings->SetStringValue("Folders", "MemoryCards", std::string(Path::GetDirectory(card)).c_str());
+			s_base_settings->SetStringValue("MemoryCards", "Slot1_Filename", std::string(Path::GetFileName(card)).c_str());
+			s_base_settings->SetBoolValue("MemoryCards", "Slot1_Enable", true);
+			// Slot 2 off: in the game's folder it would be one more blank card a game.
+			s_base_settings->SetBoolValue("MemoryCards", "Slot2_Enable", false);
+			log_cb(RETRO_LOG_INFO, "Memory card 1: %s\n", own_card);
+		}
+		else
+		{
+			s_base_settings->SetStringValue("Folders", "MemoryCards", "memcards");
+			s_base_settings->SetStringValue("MemoryCards", "Slot1_Filename", "Mcd001.ps2");
+			s_base_settings->SetBoolValue("MemoryCards", "Slot2_Enable", true);
+		}
 	}
 
 	Error save_error;
@@ -919,6 +942,7 @@ static struct retro_core_option_v2_category kOptionCategories[] = {
 	{"video", "Video", "Rendering, scaling and display options."},
 	{"performance", "Performance", "Speed hacks trading accuracy for framerate."},
 	{"system", "System", "Boot behaviour."},
+	{"fixes", "Hardware Fixes", "Per-game rendering fixes (ghosting, white blocks, lines), as PCSX2's Hardware Fixes tab."},
 	{nullptr, nullptr, nullptr},
 };
 
@@ -1042,6 +1066,43 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 		"Loads .pnach cheat files from <system>/pcsx2/cheats for the running game.",
 		nullptr, "system",
 		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_texture_replacements", "Load Texture Replacements", "Load Texture Replacements",
+		"Loads replacement textures from <system>/pcsx2/textures/<serial>/replacements.", nullptr, "video",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_manual_hw_fixes", "Manual Hardware Fixes", "Manual Hardware Fixes",
+		"Turns on the fixes below. Off: only what the game database sets for the game.", nullptr, "fixes",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_half_pixel_offset", "Half Pixel Offset", "Half Pixel Offset",
+		"Ghosting or blur when upscaled (God of War II at 2x).", nullptr, "fixes",
+		{{"Off", nullptr}, {"Normal (Vertex)", nullptr}, {"Special (Texture)", nullptr}, {"Special (Texture - Aggressive)", nullptr},
+			{"Align to Native", nullptr}, {"Align to Native - with Texture Offset", nullptr}, {nullptr, nullptr}}, "Off"},
+	{"armsx2_round_sprite", "Round Sprite", "Round Sprite",
+		"Lines or seams in 2D sprites and fonts when upscaled.", nullptr, "fixes",
+		{{"Off", nullptr}, {"Half", nullptr}, {"Full", nullptr}, {nullptr, nullptr}}, "Off"},
+	{"armsx2_align_sprite", "Align Sprite", "Align Sprite",
+		"Vertical lines when upscaled.", nullptr, "fixes",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_merge_sprite", "Merge Sprite", "Merge Sprite",
+		"Lines in post-processing when upscaled.", nullptr, "fixes",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_auto_flush", "Auto Flush", "Auto Flush",
+		"Missing or wrong shadows and lighting; costs speed.", nullptr, "fixes",
+		{{"Disabled", nullptr}, {"Enabled (Sprites Only)", nullptr}, {"Enabled (All Primitives)", nullptr}, {nullptr, nullptr}}, "Disabled"},
+	{"armsx2_cpu_sprite_render", "CPU Sprite Render Size", "CPU Sprite Render Size",
+		"Draws small sprites on the CPU: broken effects, white or black blocks.", nullptr, "fixes",
+		{{"0", "Off"}, {"1", nullptr}, {"2", nullptr}, {"4", nullptr}, {"8", nullptr}, {"10", nullptr}, {nullptr, nullptr}}, "0"},
+	{"armsx2_skipdraw", "Skip Draw Range", "Skip Draw Range",
+		"Skips the first draws of a frame: a fog, a bloom or a white block over the picture.", nullptr, "fixes",
+		{{"0", "Off"}, {"1", nullptr}, {"2", nullptr}, {"3", nullptr}, {"5", nullptr}, {"10", nullptr}, {nullptr, nullptr}}, "0"},
+	{"armsx2_texture_inside_rt", "Texture Inside RT", "Texture Inside RT",
+		"Some games' effects or menus wrong or black.", nullptr, "fixes",
+		{{"Disabled", nullptr}, {"Inside Target", nullptr}, {"Merge Targets", nullptr}, {nullptr, nullptr}}, "Disabled"},
+	{"armsx2_gpu_palette", "GPU Palette Conversion", "GPU Palette Conversion",
+		"Palette textures on the GPU: faster in some games, wrong colours in others.", nullptr, "fixes",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_preload_frame", "Preload Frame Data", "Preload Frame Data",
+		"Garbage or black screens in a few games.", nullptr, "fixes",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
 	{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {{nullptr, nullptr}}, nullptr},
 };
 
@@ -1081,6 +1142,18 @@ static struct retro_variable kCoreVariables[] = {
 	{"armsx2_bios", "BIOS (restart); auto"},
 	{"armsx2_fast_boot", "Fast boot; enabled|disabled"},
 	{"armsx2_cheats", "Enable cheats; disabled|enabled"},
+	{"armsx2_texture_replacements", "Load texture replacements; disabled|enabled"},
+	{"armsx2_manual_hw_fixes", "Manual hardware fixes; disabled|enabled"},
+	{"armsx2_half_pixel_offset", "Half pixel offset; Off|Normal (Vertex)|Special (Texture)|Special (Texture - Aggressive)|Align to Native|Align to Native - with Texture Offset"},
+	{"armsx2_round_sprite", "Round sprite; Off|Half|Full"},
+	{"armsx2_align_sprite", "Align sprite; disabled|enabled"},
+	{"armsx2_merge_sprite", "Merge sprite; disabled|enabled"},
+	{"armsx2_auto_flush", "Auto flush; Disabled|Enabled (Sprites Only)|Enabled (All Primitives)"},
+	{"armsx2_cpu_sprite_render", "CPU sprite render size; 0|1|2|4|8|10"},
+	{"armsx2_skipdraw", "Skip draw range; 0|1|2|3|5|10"},
+	{"armsx2_texture_inside_rt", "Texture inside RT; Disabled|Inside Target|Merge Targets"},
+	{"armsx2_gpu_palette", "GPU palette conversion; disabled|enabled"},
+	{"armsx2_preload_frame", "Preload frame data; disabled|enabled"},
 	{nullptr, nullptr},
 };
 
@@ -1360,6 +1433,44 @@ static void ApplyCoreOptions(bool startup)
 		var = {"armsx2_cheats", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 			s_base_settings->SetBoolValue("EmuCore", "EnableCheats", !std::strcmp(var.value, "enabled"));
+
+		// 硬件修正 (QQ群 Jack: 画面出错没法调 — 战神 2's ghosting, 古堡迷踪's white blocks).
+		const auto get = [](const char* key) -> const char* {
+			retro_variable v = {key, nullptr};
+			return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) ? v.value : nullptr;
+		};
+		const auto index_of = [](const char* value, std::initializer_list<const char*> names) {
+			int i = 0;
+			for (const char* n : names)
+			{
+				if (value && !std::strcmp(value, n))
+					return i;
+				i++;
+			}
+			return 0;
+		};
+		const auto on = [](const char* value) { return value && !std::strcmp(value, "enabled"); };
+		s_base_settings->SetBoolValue("EmuCore/GS", "LoadTextureReplacements", on(get("armsx2_texture_replacements")));
+		s_base_settings->SetBoolValue("EmuCore/GS", "UserHacks", on(get("armsx2_manual_hw_fixes")));
+		s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_HalfPixelOffset", index_of(get("armsx2_half_pixel_offset"),
+			{"Off", "Normal (Vertex)", "Special (Texture)", "Special (Texture - Aggressive)", "Align to Native", "Align to Native - with Texture Offset"}));
+		s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_round_sprite_offset", index_of(get("armsx2_round_sprite"), {"Off", "Half", "Full"}));
+		s_base_settings->SetBoolValue("EmuCore/GS", "UserHacks_align_sprite_X", on(get("armsx2_align_sprite")));
+		s_base_settings->SetBoolValue("EmuCore/GS", "UserHacks_merge_pp_sprite", on(get("armsx2_merge_sprite")));
+		s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_AutoFlushLevel",
+			index_of(get("armsx2_auto_flush"), {"Disabled", "Enabled (Sprites Only)", "Enabled (All Primitives)"}));
+		if (const char* v = get("armsx2_cpu_sprite_render"))
+			s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_CPUSpriteRenderBW", std::atoi(v));
+		if (const char* v = get("armsx2_skipdraw"))
+		{
+			const int end = std::atoi(v);
+			s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_SkipDraw_Start", end > 0 ? 1 : 0);
+			s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_SkipDraw_End", end);
+		}
+		s_base_settings->SetIntValue("EmuCore/GS", "UserHacks_TextureInsideRt",
+			index_of(get("armsx2_texture_inside_rt"), {"Disabled", "Inside Target", "Merge Targets"}));
+		s_base_settings->SetBoolValue("EmuCore/GS", "paltex", on(get("armsx2_gpu_palette")));
+		s_base_settings->SetBoolValue("EmuCore/GS", "preload_frame_with_gs_data", on(get("armsx2_preload_frame")));
 	}
 
 	if (startup)
@@ -2454,12 +2565,54 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
 	return ok;
 }
 
+// The frontend's cheats, by index: a .pnach's patch= lines (joined by '+', ';' or new lines, as
+// RetroArch's .cht keeps several lines in one code). Applied as unlabelled cheats (Patch::SetFrontendCheats).
+static std::map<unsigned, std::string> s_frontend_cheats;
+
+static void ApplyFrontendCheats()
+{
+	std::string pnach;
+	for (const auto& [index, code] : s_frontend_cheats)
+	{
+		std::string line;
+		for (const char* c = code.c_str();; c++)
+		{
+			if (*c == '+' || *c == ';' || *c == '\n' || *c == '\r' || *c == 0)
+			{
+				// Trimmed; only patch lines (a bare "address value" pair taken as an EE word write).
+				size_t a = line.find_first_not_of(" \t"), b = line.find_last_not_of(" \t");
+				std::string t = a == std::string::npos ? std::string() : line.substr(a, b - a + 1);
+				if (t.rfind("patch=", 0) == 0)
+					pnach += t + "\n";
+				else if (t.size() == 17 && t[8] == ' ')
+					pnach += "patch=1,EE," + t.substr(0, 8) + ",extended," + t.substr(9) + "\n";
+				line.clear();
+				if (*c == 0)
+					break;
+			}
+			else
+				line += *c;
+		}
+	}
+	Host::RunOnCPUThread([pnach]() {
+		Patch::SetFrontendCheats(pnach);
+		Patch::UpdateActivePatches(false, false, false, true);
+	}, false);
+}
+
 RETRO_API void retro_cheat_reset(void)
 {
+	s_frontend_cheats.clear();
+	ApplyFrontendCheats();
 }
 
 RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char* code)
 {
+	if (enabled && code && *code)
+		s_frontend_cheats[index] = code;
+	else
+		s_frontend_cheats.erase(index);
+	ApplyFrontendCheats();
 }
 
 RETRO_API unsigned retro_get_region(void)

@@ -172,6 +172,10 @@ namespace Patch
 	extern void ReloadPatches(const std::string& serial, u32 crc, bool reload_files, bool reload_enabled_list, bool verbose, bool verbose_if_changed);
 
 	extern void UpdateActivePatches(bool reload_enabled_list, bool verbose, bool verbose_if_changed, bool apply_new_patches);
+
+	/// The frontend's cheats (libretro retro_cheat_set: a .pnach's patch= lines), applied as unlabelled
+	/// cheats whatever EnableCheats says; empty for none. Takes effect at the next UpdateActivePatches.
+	extern void SetFrontendCheats(const std::string& pnach);
 	extern void ApplyPatchSettingOverrides();
 	extern bool ReloadPatchAffectingOptions();
 	extern void UnloadPatches();

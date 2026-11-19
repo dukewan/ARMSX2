@@ -131,6 +131,7 @@ namespace Patch
 	static std::vector<PatchGroup> s_gamedb_patches;
 	static std::vector<PatchGroup> s_game_patches;
 	static std::vector<PatchGroup> s_cheat_patches;
+	static std::vector<PatchGroup> s_frontend_patches;
 
 	static u32 s_gamedb_counts = 0;
 	static u32 s_patches_counts = 0;
@@ -918,6 +919,16 @@ void Patch::ReloadPatches(const std::string& serial, u32 crc, bool reload_files,
 	UpdateActivePatches(reload_enabled_list, verbose, verbose_if_changed, false);
 }
 
+void Patch::SetFrontendCheats(const std::string& pnach)
+{
+	s_frontend_patches.clear();
+	if (!pnach.empty())
+	{
+		const u32 count = LoadPatchesFromString(&s_frontend_patches, pnach);
+		Console.WriteLn(Color_Green, fmt::format("Frontend cheats: {} patch lines.", count));
+	}
+}
+
 void Patch::UpdateActivePatches(bool reload_enabled_list, bool verbose, bool verbose_if_changed, bool apply_new_patches)
 {
 	if (reload_enabled_list)
@@ -954,6 +965,8 @@ void Patch::UpdateActivePatches(bool reload_enabled_list, bool verbose, bool ver
 	if (EmuConfig.EnableCheats)
 		c_count = EnablePatches(
 			&s_cheat_patches, s_enabled_cheats, apply_new_patches ? &s_just_enabled_cheats : nullptr);
+	// The frontend's own (游典's 金手指), chosen there: on whatever the setting.
+	c_count += EnablePatches(&s_frontend_patches, std::vector<std::string>(), nullptr);
 	s_cheats_counts = c_count;
 	if (c_count > 0)
 		message.append_format("{}{}", message.empty() ? "" : "\n",
