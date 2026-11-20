@@ -2245,6 +2245,21 @@ RETRO_API void retro_run(void)
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &options_updated) && options_updated)
 		ApplyCoreOptions(false);
 
+	// The frontend's 快进 (RETRO_ENVIRONMENT_GET_FASTFORWARDING): the VM runs on its own threads at the
+	// console's speed, so running retro_run more often only sped the sound (游典: 「快进只有声音变快」).
+	// Turbo while it's held, nominal again after; the GS thread's pacing still waits on each frame here.
+	{
+		static bool s_ff = false;
+		bool ff = false;
+		if (!environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &ff))
+			ff = false;
+		if (ff != s_ff && VMManager::HasValidVM())
+		{
+			s_ff = ff;
+			Host::RunOnCPUThread([ff]() { VMManager::SetLimiterMode(ff ? LimiterModeType::Turbo : LimiterModeType::Nominal); });
+		}
+	}
+
 	// M3 input: forward the libretro joypad straight into the DualShock2
 	// bind slots (bypasses InputManager entirely).
 	if (VMManager::HasValidVM())
