@@ -2256,7 +2256,12 @@ RETRO_API void retro_run(void)
 		if (ff != s_ff && VMManager::HasValidVM())
 		{
 			s_ff = ff;
-			Host::RunOnCPUThread([ff]() { VMManager::SetLimiterMode(ff ? LimiterModeType::Turbo : LimiterModeType::Nominal); });
+			// Turbo unlimited (PCSX2's own is 200 %): the frontend sets the speed by how many pictures it takes
+			// a screen frame, each one waited for (PublishFrame) — 3× had been held at 2×.
+			Host::RunOnCPUThread([ff]() {
+				EmuConfig.EmulationSpeed.TurboScalar = 0.0f;
+				VMManager::SetLimiterMode(ff ? LimiterModeType::Turbo : LimiterModeType::Nominal);
+			});
 		}
 	}
 
