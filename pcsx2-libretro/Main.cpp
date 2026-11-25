@@ -986,6 +986,11 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
 		"Patches supported games to render 16:9. Set Aspect Ratio to 16:9 alongside this.",
 		nullptr, "video",
 		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+	{"armsx2_deblur_patches", "Remove Blur/Ghosting Patches (restart)", "Remove Blur/Ghosting Patches (restart)",
+		"Turns on supported games' own patches that remove blur, motion blur and ghosting post effects, "
+		"which misalign when upscaled.",
+		nullptr, "video",
+		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
 	{"armsx2_blending_accuracy", "Blending Accuracy", "Blending Accuracy",
 		"How accurately PS2 framebuffer blending is emulated on the GPU. Lower levels are faster; "
 		"raise it only for games with visible blending artifacts.",
@@ -1125,6 +1130,7 @@ static struct retro_variable kCoreVariables[] = {
 	{"armsx2_deinterlacing", "Deinterlacing; Automatic|Off|Weave TFF|Weave BFF|Bob TFF|Bob BFF|Blend TFF|Blend BFF|Adaptive TFF|Adaptive BFF"},
 	{"armsx2_no_interlacing_patches", "No-interlacing patches (restart); disabled|enabled"},
 	{"armsx2_widescreen_patches", "Widescreen patches (restart); disabled|enabled"},
+	{"armsx2_deblur_patches", "Remove blur/ghosting patches (restart); disabled|enabled"},
 	{"armsx2_blending_accuracy", "Blending accuracy; Basic|Minimum|Medium|High|Full|Maximum"},
 	{"armsx2_dithering", "Dithering; Unscaled|Off|Scaled"},
 	{"armsx2_trilinear_filtering", "Trilinear filtering; Automatic|Off|Trilinear (PS2)|Trilinear (Forced)"},
@@ -1256,6 +1262,24 @@ static void ApplyCoreOptions(bool startup)
 		var = {"armsx2_widescreen_patches", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 			s_base_settings->SetBoolValue("EmuCore", "EnableWideScreenPatches", !std::strcmp(var.value, "enabled"));
+
+		// Games' own pnach patches that take out blur and ghosting post effects (GTA San Andreas'
+		// radiosity trails, Okami's post pass...): those effects sample the frame at a native-res
+		// offset, so upscaled they show as a double image. They live in patches.zip under these
+		// names, one file per game, so enabling the names reaches every game that has one.
+		var = {"armsx2_deblur_patches", nullptr};
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+		{
+			if (!std::strcmp(var.value, "enabled"))
+				s_base_settings->SetStringList("Patches", "Enable", {
+					"Remove Ghosting Effects", "Remove Blur", "Remove blur", "Remove blur effect",
+					"Remove Blur/Bloom", "Disable Blur", "Disable Blur/Bloom", "No Motion Blur",
+					"Disable Motion Blur", "Disable Motion Blur Effect", "Disable post-processing effect",
+					"Disable Post-Process and Noise effect", "Disable Dither & Ghost Post-Process effect",
+					"Disable Blurry Bloom effect", "Disable Depth of Field"});
+			else
+				s_base_settings->DeleteValue("Patches", "Enable");
+		}
 
 		var = {"armsx2_show_fps", nullptr};
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
