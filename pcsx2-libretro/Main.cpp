@@ -244,6 +244,9 @@ bool LibretroCore::InitializeConfig()
 		// Audio goes out through retro_run pulling the stream ring; the Null
 		// backend keeps SPU2 mixing into the ring with no device thread.
 		s_base_settings->SetStringValue("SPU2/Output", "Backend", "Null");
+		// 游典: a 200 ms ring, not 50 — a retro_run gap past 50 ms (a GS stall, a shader compile, the frontend held)
+		// overran it and whole chunks were dropped: clicks. Nothing waits on the ring, it only holds more.
+		s_base_settings->SetIntValue("SPU2/Output", "BufferMS", 200);
 
 		// A memory card of the game's own (游典: YOUDIAN_PS2_MEMCARD, the card beside the game's other
 		// saves, so they go to the cloud with it): slot 1 is that file. Without it, the shared
@@ -2417,6 +2420,23 @@ RETRO_API void retro_run(void)
 			{
 				glWaitSync(frame.fence, 0, GL_TIMEOUT_IGNORED);
 				glDeleteSync(frame.fence);
+			}
+
+			// 游典: the canvas follows the internal resolution on GL too (GSRenderer): a new size told to the
+			// frontend first, with room for the largest, so its framebuffer has grown before it's fetched below.
+			if (frame.width != last_gl_width || frame.height != last_gl_height)
+			{
+				retro_system_av_info gl_av;
+				retro_get_system_av_info(&gl_av);
+				gl_av.geometry.base_width = frame.width;
+				gl_av.geometry.base_height = frame.height;
+				gl_av.geometry.max_width = 2732;
+				gl_av.geometry.max_height = 2048;
+				gl_av.geometry.aspect_ratio = static_cast<float>(frame.width) / static_cast<float>(frame.height);
+				if (const float fps = VMManager::GetFrameRate(); fps > 1.0f)
+					gl_av.timing.fps = fps;
+				environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &gl_av);
+				log_cb(RETRO_LOG_INFO, "GL canvas %ux%u\n", frame.width, frame.height);
 			}
 
 			if (s_gl_present_fbo == 0)

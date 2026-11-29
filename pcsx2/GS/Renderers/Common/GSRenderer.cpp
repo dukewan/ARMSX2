@@ -18,6 +18,11 @@
 #include "GSDumpReplayer.h"
 #ifdef ENABLE_VULKAN
 #include "GS/Renderers/Vulkan/VKLibretro.h"
+#include "GS/Renderers/OpenGL/GLLibretro.h"
+
+// The largest libretro canvas (VKLibretro::kMaxCanvas*, the geometry the core announces), for either renderer.
+static constexpr u32 kLibretroMaxCanvasWidth = 2732;
+static constexpr u32 kLibretroMaxCanvasHeight = 2048;
 #endif
 #include "Host.h"
 #include "PerformanceMetrics.h"
@@ -1271,14 +1276,23 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		GSTexture* current = g_gs_device->GetCurrent();
 		if (current && !blank_frame)
 		{
+			// 游典: the same on OpenGL — its canvas had stayed 640x448, so 2x / 3x was drawn and then shrunk
+			// back to it before the frontend saw it: jaggies, as if at 1x (Mali handhelds run PS2 on GL).
+			bool libretro_canvas = false;
 #ifdef ENABLE_VULKAN
+			libretro_canvas = libretro_canvas || VKLibretro::Active;
+#endif
+#ifdef ENABLE_OPENGL
+			libretro_canvas = libretro_canvas || GLLibretro::Active;
+#endif
+#if defined(ENABLE_VULKAN) || defined(ENABLE_OPENGL)
 			// Libretro: the output canvas is a backbuffer this side sizes, not
 			// a real window, so track the merged frame — expanded to the target
 			// aspect ratio (the internal-resolution screenshot rule) and
 			// clamped to the geometry advertised to the frontend — so internal
 			// upscale survives the present pass. Resize before the draw rect
 			// below is computed so the whole frame stays consistent.
-			if (VKLibretro::Active)
+			if (libretro_canvas)
 			{
 				const float aspect = GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P);
 				float fwidth = static_cast<float>(current->GetWidth());
@@ -1288,8 +1302,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				else
 					fwidth = fheight * aspect;
 				const float clamp_scale = std::min({1.0f,
-					static_cast<float>(VKLibretro::kMaxCanvasWidth) / fwidth,
-					static_cast<float>(VKLibretro::kMaxCanvasHeight) / fheight});
+					static_cast<float>(kLibretroMaxCanvasWidth) / fwidth,
+					static_cast<float>(kLibretroMaxCanvasHeight) / fheight});
 				const u32 canvas_width = std::max(1, static_cast<int>(std::lround(fwidth * clamp_scale)));
 				const u32 canvas_height = std::max(1, static_cast<int>(std::lround(fheight * clamp_scale)));
 				if (canvas_width != static_cast<u32>(g_gs_device->GetWindowWidth()) ||

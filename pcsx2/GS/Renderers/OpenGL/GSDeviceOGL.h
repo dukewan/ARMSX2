@@ -187,7 +187,7 @@ private:
 	// into one of these instead and hands it to the frontend. Rotated rather
 	// than reused, because the blit the frontend issues from its own context is
 	// not ordered against the GS thread's next frame.
-	static constexpr u32 kLibretroBackbuffers = 3;
+	static constexpr u32 kLibretroBackbuffers = 4; // 游典: 4, the GS a frame ahead (GLLibretro::PublishFrame)
 	std::array<std::unique_ptr<GSTextureOGL>, kLibretroBackbuffers> m_libretro_bb;
 	u32 m_libretro_bb_idx = 0;
 	bool m_context_released = false;

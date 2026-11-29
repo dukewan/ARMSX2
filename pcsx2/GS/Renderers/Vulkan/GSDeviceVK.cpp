@@ -25,7 +25,7 @@
 // live until device teardown.
 namespace
 {
-	constexpr int kLibretroBackbuffers = 3;
+	constexpr int kLibretroBackbuffers = 4; // 游典: 4, the GS a frame ahead (VKLibretro::PublishFrame)
 	std::unique_ptr<GSTextureVK> s_libretro_bb[kLibretroBackbuffers];
 	int s_libretro_bb_idx = 0;
 	// Monotonic count of libretro presents; used to age out retired backbuffers.

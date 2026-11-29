@@ -13,6 +13,7 @@
 #endif
 
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <vector>
 
@@ -140,42 +141,43 @@ namespace GLLibretro
 	{
 		std::mutex s_frame_mutex;
 		std::condition_variable s_frame_consumed_cv;
-		Frame s_frame;
-		u64 s_frame_serial = 0;
-		u64 s_frame_consumed = 0;
+		std::deque<Frame> s_frames;
 		bool s_pacing = false;
 	} // namespace
 
+	// 游典: the GS runs one frame ahead. It had waited after every frame until retro_run took that one,
+	// so a frame that took 18 ms instead of 15 held the GS — and the EE behind it — until the next poll:
+	// the game itself slowed near full load (RP Duo, 芒米 Pocket Max 54 → 38 fps with CPU and GPU not full).
+	// Now one published frame may wait while the next is drawn (a fourth backbuffer keeps the one the
+	// frontend is still copying out of reach); retro_run takes them oldest first. Cost: up to a frame of latency.
 	void PublishFrame(const Frame& frame)
 	{
 		std::unique_lock<std::mutex> lock(s_frame_mutex);
 
-		// A frame nobody picked up (pacing off, or the frontend tore its
-		// context down mid-flight) still owns a fence. Retire it here, on the
-		// thread that made it, rather than leaking one per dropped frame.
-		if (s_frame.fence && s_frame_serial != s_frame_consumed)
-			glDeleteSync(s_frame.fence);
-
-		s_frame = frame;
-		s_frame_serial++;
-
-		// Block the GS thread until retro_run picks the frame up (or pacing
-		// gets aborted for shutdown): one presented frame per retro_run.
-		s_frame_consumed_cv.wait(
-			lock, []() { return !s_pacing || s_frame_consumed == s_frame_serial; });
+		// Frames nobody will pick up (pacing off: only the newest is kept) still own a fence. Retired here,
+		// on the thread that made them, rather than leaking one per dropped frame.
+		if (!s_pacing)
+		{
+			for (Frame& f : s_frames)
+				if (f.fence)
+					glDeleteSync(f.fence);
+			s_frames.clear();
+		}
+		s_frames.push_back(frame);
+		s_frame_consumed_cv.wait(lock, []() { return !s_pacing || s_frames.size() <= 1; });
 	}
 
 	bool ConsumeFrame(Frame* out_frame)
 	{
 		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		if (s_frame_serial == s_frame_consumed || s_frame.texture == 0)
+		while (!s_frames.empty() && s_frames.front().texture == 0)
+			s_frames.pop_front();
+		if (s_frames.empty())
 			return false;
 
-		s_frame_consumed = s_frame_serial;
-		*out_frame = s_frame;
-		// The caller owns the fence now; clearing it here keeps PublishFrame
-		// from also retiring it.
-		s_frame.fence = nullptr;
+		// The caller owns the fence now.
+		*out_frame = s_frames.front();
+		s_frames.pop_front();
 		s_frame_consumed_cv.notify_all();
 		return true;
 	}
@@ -183,7 +185,10 @@ namespace GLLibretro
 	bool HasFrame()
 	{
 		std::lock_guard<std::mutex> lock(s_frame_mutex);
-		return s_frame_serial != s_frame_consumed && s_frame.texture != 0;
+		for (const Frame& f : s_frames)
+			if (f.texture != 0)
+				return true;
+		return false;
 	}
 
 	void SetPacing(bool enabled)
@@ -213,9 +218,7 @@ namespace GLLibretro
 		// this fence may already be gone, and glDeleteSync on a dead share
 		// group is undefined. Dropping the handle leaks nothing that outlives
 		// the context itself.
-		s_frame = Frame();
-		s_frame_serial = 0;
-		s_frame_consumed = 0;
+		s_frames.clear();
 		s_pacing = false;
 		s_frame_consumed_cv.notify_all();
 	}
