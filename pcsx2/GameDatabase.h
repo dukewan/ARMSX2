@@ -185,6 +185,7 @@ namespace GameDatabase
 {
 	void ensureLoaded();
 	const GameDatabaseSchema::GameEntry* findGame(const std::string_view serial);
+	const GameDatabaseSchema::GameEntry* findByNumber(const std::string& key);
 
 	/// Every Namco System 246/256 arcade game on record, by game ID (NM and five digits, upper case),
 	/// in ID order. For frontends that offer them for import.

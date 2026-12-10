@@ -1441,8 +1441,59 @@ const GameDatabaseSchema::GameEntry* GameDatabase::findGame(const std::string_vi
 	if (!loadOnceFolderIsSet())
 		return nullptr;
 
-	auto iter = s_game_db.find(StringUtil::toLower(serial));
-	return (iter != s_game_db.end()) ? &iter->second : nullptr;
+	const std::string key = StringUtil::toLower(serial);
+	auto iter = s_game_db.find(key);
+	if (iter != s_game_db.end())
+		return &iter->second;
+	return findByNumber(key);
+}
+
+// 游典: a disc whose serial isn't on record — a 汉化 / Asian release, often the original's number under
+// another prefix (战神2汉化版: SCAJ-97482, God of War II's SCUS-97481/97482) — took no fixes at all and,
+// upscaled, ghosted (QQ群 Cape No.57 1208-MNE4D, 只道寻常). The entry with the same number then, if there
+// is one, or several that are all the same game (their names alike up to " - " / " [" / " (").
+const GameDatabaseSchema::GameEntry* GameDatabase::findByNumber(const std::string& key)
+{
+	static std::unordered_map<std::string, const GameDatabaseSchema::GameEntry*> s_by_number;
+	if (auto it = s_by_number.find(key); it != s_by_number.end())
+		return it->second;
+	const GameDatabaseSchema::GameEntry* found = nullptr;
+	const auto dash = key.find('-');
+	if (dash == 4 && key.size() == 10)
+	{
+		const std::string number = key.substr(5);
+		const auto base = [](const std::string& name) {
+			std::string b = name;
+			for (const char* cut : {" - ", " [", " ("})
+				if (const auto at = b.find(cut); at != std::string::npos)
+					b.resize(at);
+			return StringUtil::toLower(b);
+		};
+		std::string serial_found, name_found;
+		bool alike = true;
+		for (const auto& [serial, entry] : s_game_db)
+		{
+			if (serial.size() != 10 || serial.compare(5, 5, number) != 0)
+				continue;
+			if (!found)
+			{
+				found = &entry;
+				serial_found = serial;
+				name_found = base(entry.name);
+			}
+			else if (base(entry.name) != name_found)
+			{
+				alike = false;
+				break;
+			}
+		}
+		if (!alike)
+			found = nullptr;
+		if (found)
+			Console.WriteLn(fmt::format("GameDB: '{}' not on record — taken as '{}' ({}), the same number", key, serial_found, found->name));
+	}
+	s_by_number.emplace(key, found);
+	return found;
 }
 
 std::vector<std::pair<std::string, const GameDatabaseSchema::GameEntry*>> GameDatabase::findArcadeGames()
