@@ -809,6 +809,18 @@ void LibretroCore::CPUThreadMain(VMBootParameters initial_params)
 static std::vector<std::string> s_disk_images;
 static unsigned s_disk_index = 0;
 static bool s_disk_ejected = false;
+// The disc to boot from, given by the frontend before the game loads (set_initial_image): a multi-disc
+// game started on its second disc booted the first all the same - the swap a frontend makes after loading
+// comes before the VM exists and was dropped (游典: 如龙2 双碟, 换碟 showed 碟 2 with disc 1 in).
+static unsigned s_initial_index = 0;
+static std::string s_initial_path;
+
+static bool RETRO_CALLCONV DiskSetInitialImage(unsigned index, const char* path)
+{
+	s_initial_index = index;
+	s_initial_path = path ? path : "";
+	return true;
+}
 
 static bool RETRO_CALLCONV DiskSetEjectState(bool ejected)
 {
@@ -885,7 +897,7 @@ static void RegisterDiskControl(void)
 		DiskSetEjectState, DiskGetEjectState,
 		DiskGetImageIndex, DiskSetImageIndex,
 		DiskGetNumImages, DiskReplaceImageIndex, DiskAddImageIndex,
-		nullptr, // set_initial_image
+		DiskSetInitialImage,
 		DiskGetImagePath, DiskGetImageLabel,
 	};
 	environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, (void*)&cb);
@@ -1795,6 +1807,9 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 
 	InstallFrontendVFS(cb);
 
+	// Disk control offered before a game loads, so a frontend can say which disc to boot (set_initial_image).
+	RegisterDiskControl();
+
 	// The core binds no motors of its own - it turns the SDL input source off and
 	// takes pads from the frontend - so this is the only route to a vibrator. A
 	// frontend that answers still need not have a pad that can rumble; the call
@@ -1947,6 +1962,14 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 			params.filename = LibretroCore::s_content_path;
 		}
 		s_disk_index = 0;
+		if (s_initial_index > 0 && s_initial_index < s_disk_images.size() && s_initial_path == LibretroCore::s_content_path)
+		{
+			s_disk_index = s_initial_index;
+			params.filename = s_disk_images[s_disk_index];
+			log_cb(RETRO_LOG_INFO, "Booting disc %u of %zu: %s\n", s_disk_index + 1, s_disk_images.size(), params.filename.c_str());
+		}
+		s_initial_index = 0;
+		s_initial_path.clear();
 		s_disk_ejected = false;
 		RegisterDiskControl();
 	}
